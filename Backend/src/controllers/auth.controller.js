@@ -1,0 +1,83 @@
+import { UserModel } from "../models/user.model.js";
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+
+export async function userRegister(req, res) {
+  const { email, username, password, bio, profileImage } = req.body;
+  const isUserAlreadyExists = await UserModel.findOne({
+    $or: [{ username }, { email }],
+  });
+  if (isUserAlreadyExists) {
+    return res.status(409).json({
+      message:
+        isUserAlreadyExists.email == email
+          ? "Email already exist!"
+          : "Username already exist!",
+    });
+  }
+  const hash = await bcrypt.hash(password, 10);
+  const user = await UserModel.create({
+    username,
+    email,
+    bio,
+    profileImage,
+    password: hash,
+  });
+  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+    expiresIn: "1d",
+  });
+  res.cookie("token", token);
+  return res.status(201).json({
+    message: "User registered successfully!",
+    user: {
+      email: user.email,
+      username: user.username,
+      bio: user.bio,
+      profilePicture: user.profilePicture,
+    },
+  });
+}
+
+export async function userLogin(req, res) {
+  const { username, email, password } = req.body;
+  const user = await UserModel.findOne({
+    $or: [{ username: username }, { email: email }],
+  }).select("+password");
+  if (!user) {
+    return res.status(404).json({
+      message: "User not found!",
+    });
+  }
+  const isPasswordValid = await bcrypt.compare(password, user.password);
+  if (!isPasswordValid) {
+    return res.status(401).json({
+      message: "Password invalid!",
+    });
+  }
+  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, {
+    expiresIn: "1d",
+  });
+  res.cookie("token", token);
+  return res.status(200).json({
+    message: "User logged in successfully!",
+    user: {
+      username: user.username,
+      email: user.email,
+      bio: user.bio,
+      profileImage: user.profileImage,
+    },
+  });
+}
+
+export async function getMeController(req, res) {
+  const userId = req.user.id;
+  const user = await UserModel.findById(userId);
+  res.status(200).json({
+    user: {
+      username: user.username,
+      email: user.email,
+      bio: user.bio,
+      profileImage: user.profileImage,
+    },
+  });
+}
